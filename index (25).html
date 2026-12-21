@@ -1,0 +1,88 @@
+<!doctype html><html lang="es"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>SimSquad</title>
+<link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;600&family=Barlow+Condensed:ital,wght@1,800&display=swap" rel="stylesheet">
+<script src="https://cdn.tailwindcss.com/3.4.17"></script>
+<script src="https://cdn.jsdelivr.net/npm/react@18.3.1/umd/react.production.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/react-dom@18.3.1/umd/react-dom.production.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/htm@3.1.1/dist/htm.umd.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<style>body{background:#15181c;color:#eef1f4;font-family:Barlow,sans-serif}
+h1,h2{font-family:'Barlow Condensed',sans-serif;font-style:italic;font-weight:800;line-height:.95}
+input,select{width:100%;background:#22272e;border:1px solid #414954;padding:.65rem;border-radius:4px}
+:focus-visible{outline:2px solid #c6f432;outline-offset:2px}</style></head>
+<body><div id="root"></div><script>
+// PON AQUÍ TUS DATOS (Supabase > Project Settings > API)
+const URL_SB='https://TU-PROYECTO.supabase.co', CLAVE='TU_CLAVE_PUBLICA';
+const sb=supabase.createClient(URL_SB,CLAVE), html=htm.bind(React.createElement);
+const {useState,useEffect}=React;
+const BTN='bg-[#c6f432] text-[#15181c] font-semibold px-5 py-3 rounded disabled:opacity-50';
+const OPC={plataformas:['PC','PlayStation','Xbox'],
+simuladores:['Assetto Corsa','ACC','iRacing','EA WRC','Le Mans Ultimate','Automobilista 2','Gran Turismo 7','Forza Motorsport'],
+disciplinas:['GT','Rally','Turismos','Resistencia','Fórmula','Drift']};
+const DIAS=['Lun','Mar','Mié','Jue','Vie','Sáb','Dom'];
+
+function Inicio({user}){return html`<main>
+<section class="py-12"><h1 class="text-6xl sm:text-8xl">Nadie debería correr solo</h1>
+<p class="my-6 max-w-md text-lg text-slate-300">Encuentra pilotos de tu nivel y horario, en PC o consola.</p>
+<a href=${user?'#/perfil':'#/entrar'} class=${BTN+' inline-block'}>Encuentra tu parrilla</a></section>
+<h2 class="text-4xl mb-6">Cómo funciona</h2>
+<ol class="grid grid-cols-3 gap-3">${['Crea tu perfil','Encuentra pilotos','Apúntate y corre'].map((t,i)=>html`
+<li key=${t} class="border-t-4 border-x-4 border-white/70 h-28 p-2" style=${{marginTop:i*24}}><b class="text-2xl text-[#c6f432]">${i+1}</b><p>${t}</p></li>`)}</ol>
+<h2 class="text-4xl mt-14 mb-2">Próximas carreras</h2>
+<p class="text-slate-400">Todavía no hay carreras publicadas. La creación de eventos llega en la siguiente fase.</p></main>`}
+
+function Entrar(){const [alta,setAlta]=useState(false),[msg,setMsg]=useState('');
+const volver=location.origin+location.pathname;
+async function enviar(e){e.preventDefault();setMsg('');const f=new FormData(e.target),c={email:f.get('email'),password:f.get('clave')};
+const {data,error}=alta?await sb.auth.signUp({...c,options:{emailRedirectTo:volver}}):await sb.auth.signInWithPassword(c);
+if(error)setMsg('No se pudo continuar: '+error.message);else if(!data.session)setMsg('Revisa tu correo para confirmar la cuenta.')}
+return html`<main class="max-w-sm mx-auto py-8 space-y-3"><h1 class="text-5xl">${alta?'Crea tu cuenta':'Entra al paddock'}</h1>
+<button class="w-full bg-[#5865F2] py-3 rounded font-semibold" onClick=${async()=>{const {error}=await sb.auth.signInWithOAuth({provider:'discord',options:{redirectTo:volver}});if(error)setMsg(error.message)}}>Continuar con Discord</button>
+<form onSubmit=${enviar} class="space-y-3"><input name="email" type="email" required placeholder="Email" aria-label="Email"/>
+<input name="clave" type="password" required minLength="8" placeholder="Contraseña (mín. 8)" aria-label="Contraseña"/>
+<button class=${BTN+' w-full'}>${alta?'Crear cuenta':'Entrar'}</button></form>
+<p role="status">${msg}</p><button class="underline" onClick=${()=>setAlta(!alta)}>${alta?'Ya tengo cuenta':'Quiero crear una cuenta'}</button></main>`}
+
+function Perfil({user}){const [d,setD]=useState(null),[msg,setMsg]=useState(''),[ocupado,setOc]=useState(false);
+useEffect(()=>{(async()=>{const r=await Promise.all([sb.from('profiles').select().eq('id',user.id).maybeSingle(),
+sb.from('private_data').select().eq('id',user.id).maybeSingle(),sb.from('availability').select().eq('piloto',user.id)]);
+const err=r.find(x=>x.error);if(err)return setMsg('No se pudo cargar el perfil: '+err.error.message);
+setD({p:r[0].data||{},priv:r[1].data,h:r[2].data})})()},[user.id]);
+if(!d)return html`<p class="py-8">${msg||'Cargando…'}</p>`;
+const {p,priv,h}=d;
+async function guardar(e){e.preventDefault();const f=new FormData(e.target);setMsg('');
+const listas=Object.fromEntries(Object.keys(OPC).map(k=>[k,f.getAll(k)]));
+if(!listas.plataformas.length||!listas.simuladores.length)return setMsg('Marca al menos una plataforma y un simulador.');
+setOc(true);const ok=r=>{if(r.error)throw r.error};
+try{if(!priv){ok(await sb.from('private_data').insert({id:user.id,fecha_nacimiento:f.get('nacimiento')}));setD({...d,priv:{}})}
+ok(await sb.from('profiles').upsert({id:user.id,...listas,...Object.fromEntries(['nick','pais','idiomas','control','nivel'].map(k=>[k,f.get(k).trim()])),zona_horaria:Intl.DateTimeFormat().resolvedOptions().timeZone}));
+ok(await sb.from('availability').delete().eq('piloto',user.id));
+const dias=f.getAll('dias');if(dias.length)ok(await sb.from('availability').insert(dias.map(x=>({piloto:user.id,dia:+x,desde:f.get('desde'),hasta:f.get('hasta')}))));
+setMsg('Perfil guardado.')}catch(x){setMsg(x.code==='23505'?'Ese nick ya está cogido. Prueba otro.':!priv&&x.code==='42501'?'Debes tener al menos 16 años.':'No se pudo guardar: '+x.message)}setOc(false)}
+const campo=(n,t,extra)=>html`<label class="block">${t}<input name=${n} defaultValue=${p[n]||''} ...${extra}/></label>`;
+const elegir=(n,t,o)=>html`<label class="block">${t}<select name=${n} required defaultValue=${p[n]||''}><option value="">Elige</option>${o.map(x=>html`<option key=${x}>${x}</option>`)}</select></label>`;
+const marcas=(n,t,o,sel,val)=>html`<fieldset><legend class="mb-2">${t}</legend><div class="flex flex-wrap gap-2">${o.map((x,i)=>html`
+<label key=${x} class="cursor-pointer"><input type="checkbox" name=${n} value=${val?i:x} defaultChecked=${sel.includes(val?i:x)} class="peer sr-only"/><span class="block border border-slate-600 rounded px-3 py-2 peer-checked:bg-[#c6f432] peer-checked:text-black peer-focus-visible:ring-2 ring-white">${x}</span></label>`)}</div></fieldset>`;
+return html`<main class="max-w-lg mx-auto py-8"><h1 class="text-5xl mb-6">Tu perfil de piloto</h1><form onSubmit=${guardar} class="space-y-4">
+${campo('nick','Nick',{required:true,minLength:3,maxLength:24})}
+${!priv&&html`<label class="block">Fecha de nacimiento (privada)<input type="date" name="nacimiento" required/></label>
+<label class="flex gap-2"><input type="checkbox" required class="!w-auto"/>Acepto que SimSquad guarde estos datos para crear mi perfil.</label>`}
+${marcas('plataformas','Plataforma',OPC.plataformas,p.plataformas||[])}
+${marcas('simuladores','Simuladores',OPC.simuladores,p.simuladores||[])}
+${elegir('nivel','Nivel',['Principiante','Intermedio','Avanzado','Experto'])}
+${marcas('disciplinas','Disciplinas',OPC.disciplinas,p.disciplinas||[])}
+${elegir('control','Control',['Volante','Mando','Teclado'])}
+${campo('pais','País')}${campo('idiomas','Idiomas')}
+${marcas('dias','Días disponibles',DIAS,h.map(x=>x.dia),true)}
+<div class="flex gap-3">${['desde','hasta'].map(n=>html`<label key=${n} class="flex-1">${n==='desde'?'Desde':'Hasta'}<input type="time" name=${n} required defaultValue=${h[0]?.[n]?.slice(0,5)||(n==='desde'?'20:00':'23:00')}/></label>`)}</div>
+<button class=${BTN+' w-full'} disabled=${ocupado}>Guardar perfil</button><p role="status">${msg}</p></form></main>`}
+
+function App(){const [user,setUser]=useState(null),[ruta,setRuta]=useState(location.hash);
+useEffect(()=>{const f=()=>setRuta(location.hash);addEventListener('hashchange',f);
+const {data}=sb.auth.onAuthStateChange((ev,s)=>{setUser(s?.user||null);if(s&&(location.hash==='#/entrar'||location.hash.includes('access_token')))location.hash='#/perfil'});
+return()=>{removeEventListener('hashchange',f);data.subscription.unsubscribe()}},[]);
+return html`<div class="max-w-3xl mx-auto px-5 pb-16"><nav class="flex justify-between py-4 border-b border-slate-700">
+<a href="#/" class="font-semibold text-xl">SimSquad</a><div class="flex gap-4">${user?html`<a href="#/perfil">Mi perfil</a><button onClick=${async()=>{await sb.auth.signOut();location.hash='#/'}}>Salir</button>`:html`<a href="#/entrar">Entrar</a>`}</div></nav>
+${ruta==='#/perfil'&&user?html`<${Perfil} key=${user.id} user=${user}/>`:(ruta==='#/entrar'||ruta==='#/perfil')&&!user?html`<${Entrar}/>`:html`<${Inicio} user=${user}/>`}</div>`}
+ReactDOM.createRoot(document.getElementById('root')).render(html`<${App}/>`);
+</script></body></html>
